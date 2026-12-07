@@ -133,3 +133,86 @@ test("replaces duplicate ids and retains the newest fifty local records", () => 
     createdAt: "2026-10-01T09:00:00.000Z",
   });
 });
+
+test("refuses to overwrite unreadable history, including a mixed valid and invalid array", () => {
+  const record = createReview(reviewInput());
+  const oldRecord = { ...record, id: "synthetic-existing-review" };
+  const invalidHistories = [
+    "",
+    "not-json",
+    "null",
+    "{}",
+    JSON.stringify([oldRecord, { id: "synthetic-broken-row" }]),
+  ];
+
+  for (const raw of invalidHistories) {
+    const storage = new MemoryStorage();
+    storage.setItem("evidence-agent-lab:reviews", raw);
+    assert.throws(() => saveReview(storage, record), /existing review history/i);
+    assert.equal(storage.getItem("evidence-agent-lab:reviews"), raw);
+  }
+});
+
+test("first use and a valid empty history can save without a repair step", () => {
+  const record = createReview(reviewInput());
+  for (const raw of [null, "[]"]) {
+    const storage = new MemoryStorage();
+    if (raw !== null) storage.setItem("evidence-agent-lab:reviews", raw);
+    saveReview(storage, record);
+    assert.deepEqual(parseReviewRecords(storage.firstValue()), [record]);
+  }
+});
+
+test("a failed storage write preserves history and the same review can be retried", () => {
+  const storage = new MemoryStorage();
+  const record = createReview(reviewInput());
+  const oldRecord = { ...record, id: "synthetic-existing-review" };
+  saveReview(storage, oldRecord);
+  const before = storage.firstValue();
+  const failingStorage: StorageLike = {
+    getItem: (key) => storage.getItem(key),
+    setItem: () => { throw new Error("Synthetic storage quota failure"); },
+  };
+
+  assert.throws(() => saveReview(failingStorage, record), /quota failure/);
+  assert.equal(storage.firstValue(), before);
+  saveReview(storage, record);
+  assert.equal(parseReviewRecords(storage.firstValue()).length, 2);
+  assert.ok(parseReviewRecords(storage.firstValue()).some((item) => item.id === oldRecord.id));
+});
+
+test("different clarification requests retain separate reviews and preserve legacy records", () => {
+  const storage = new MemoryStorage();
+  const queries = [
+    "近 7 天和近 30 天正常吗",
+    "近 7 天和近 0 天正常吗",
+    "近 7 天和近 0 天正常吗？",
+  ];
+  const records = queries.map((query) => createReview({
+    ...reviewInput(runEvidenceAgent({ entityId: "content_steady", query })),
+    verdict: "accurate",
+    correctedDecision: undefined,
+  }));
+  const legacyRecord = {
+    ...records[0],
+    id: "content_steady:7:diagnose:insufficient_evidence:accurate:",
+    runId: "content_steady:7:diagnose:insufficient_evidence",
+  };
+  saveReview(storage, legacyRecord);
+  for (const record of records) saveReview(storage, record);
+
+  assert.equal(new Set(records.map((record) => record.id)).size, 3);
+  assert.equal(parseReviewRecords(storage.firstValue()).length, 4);
+  assert.deepEqual(parseReviewRecords(storage.firstValue()).find((item) => item.id === legacyRecord.id), legacyRecord);
+
+  const retry = createReview({
+    ...reviewInput(runEvidenceAgent({ entityId: "content_steady", query: `  ${queries[0]}  ` })),
+    verdict: "accurate",
+    correctedDecision: undefined,
+    note: "Retried the same synthetic clarification review.",
+  });
+  assert.equal(retry.id, records[0].id);
+  saveReview(storage, retry);
+  assert.equal(parseReviewRecords(storage.firstValue()).length, 4);
+  assert.equal(parseReviewRecords(storage.firstValue()).find((item) => item.id === retry.id)?.note, retry.note);
+});

@@ -65,7 +65,17 @@ function primaryEvidenceId(run: AgentRun): string {
 }
 
 export function buildRunId(run: AgentRun): string {
-  return `${run.request.entityId}:${run.request.days}:${run.request.goal}:${run.decision}`;
+  const base = `${run.request.entityId}:${run.request.days}:${run.request.goal}:${run.decision}`;
+  if (run.request.clarificationNeeded.length === 0) {
+    return base;
+  }
+
+  // A rejected request's day value may be a placeholder, not its identity.
+  // Keep normal and legacy IDs intact; only new clarification reviews use this suffix.
+  return `${base}:clarification:${JSON.stringify([
+    run.request.query.trim(),
+    run.request.clarificationNeeded,
+  ])}`;
 }
 
 export function buildIssueFingerprint(run: AgentRun): string {
@@ -107,25 +117,42 @@ export function createReview(input: CreateReviewInput): ReviewRecord {
   };
 }
 
-export function parseReviewRecords(raw: string | null): ReviewRecord[] {
-  if (!raw) {
+export class UnreadableReviewHistoryError extends Error {
+  constructor() {
+    super("Review not saved: existing review history could not be read. It has not been changed. Back up browser storage before attempting recovery; do not clear it.");
+    this.name = "UnreadableReviewHistoryError";
+  }
+}
+
+function readReviewRecords(raw: string | null): ReviewRecord[] {
+  if (raw === null) {
     return [];
   }
 
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isReviewRecord)) {
-      return [];
-    }
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new UnreadableReviewHistoryError();
+  }
+  if (!Array.isArray(parsed) || !parsed.every(isReviewRecord)) {
+    throw new UnreadableReviewHistoryError();
+  }
 
-    return parsed.map((record) => ({ ...record }));
+  return parsed.map((record) => ({ ...record }));
+}
+
+export function parseReviewRecords(raw: string | null): ReviewRecord[] {
+  try {
+    return readReviewRecords(raw);
   } catch {
     return [];
   }
 }
 
 export function saveReview(storage: StorageLike, record: ReviewRecord): void {
-  const records = parseReviewRecords(storage.getItem(STORAGE_KEY));
+  // Unlike the forgiving display parser, a writer must not mistake corrupt history for first use.
+  const records = readReviewRecords(storage.getItem(STORAGE_KEY));
   const next = [
     ...records.filter((storedRecord) => storedRecord.id !== record.id),
     { ...record },

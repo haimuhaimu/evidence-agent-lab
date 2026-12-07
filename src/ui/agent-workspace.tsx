@@ -4,7 +4,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { runEvidenceAgent } from "../agent/run-agent";
 import type { AgentRun, Decision, Evidence } from "../core/types";
 import { SYNTHETIC_ENTITIES } from "../data/synthetic-entities";
-import { createReview, saveReview } from "../review/feedback-store";
+import { createReview, saveReview, UnreadableReviewHistoryError } from "../review/feedback-store";
 import styles from "./agent-workspace.module.css";
 import { TraceView } from "./trace-view";
 import { buildAgentViewModel, isReviewCurrent } from "./view-model";
@@ -121,8 +121,10 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
 
       saveReview(window.localStorage, record);
       setReviewStatus("Saved only in this browser.");
-    } catch {
-      setReviewStatus("Review could not be saved in this browser.");
+    } catch (saveError) {
+      setReviewStatus(saveError instanceof UnreadableReviewHistoryError
+        ? saveError.message
+        : "Review could not be saved in this browser. Your selection is still here; check browser storage permissions or space, then retry.");
     }
   }
 
