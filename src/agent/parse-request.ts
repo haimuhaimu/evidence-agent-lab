@@ -5,7 +5,9 @@ const WINDOW_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => number]> = [
   [/(?:一|1)个?季度|近一季度/, () => 90],
 ];
 
-const EXPLICIT_DAY_WINDOW = /近\s*([^\s天近]+)\s*天/g;
+// Capture empty and internally spaced values too, so malformed declarations
+// cannot disappear into the default. Named windows end before later prose.
+const EXPLICIT_DAY_WINDOW = /近(?!\s*(?:半个月|(?:一|1)个?季度))([^天近]*)天/g;
 
 export function parseAgentRequest(request: AgentRequest): ParsedRequest {
   const clarificationNeeded = request.entityId.trim() ? [] : ["Choose a synthetic content object."];
@@ -13,9 +15,10 @@ export function parseAgentRequest(request: AgentRequest): ParsedRequest {
     const match = request.query.match(pattern);
     return match ? toDays(match) : undefined;
   }).filter((value): value is number => value !== undefined);
-  const numericDays = Array.from(request.query.matchAll(EXPLICIT_DAY_WINDOW), (match) => (
-    /^\d+$/.test(match[1]) ? Number(match[1]) : undefined
-  ));
+  const numericDays = Array.from(request.query.matchAll(EXPLICIT_DAY_WINDOW), (match) => {
+    const value = match[1].trim();
+    return /^\d+$/.test(value) ? Number(value) : undefined;
+  });
   const explicitDays = numericDays.length > 0 ? numericDays[0] : namedDays[0];
   const invalidExplicitWindow = numericDays.some((days) => (
     days === undefined || !Number.isSafeInteger(days) || days < 1 || days > 180

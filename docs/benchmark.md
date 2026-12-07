@@ -1,10 +1,10 @@
 # Benchmark
 
-The benchmark runs 20 fixed synthetic cases through the same public agent path. A case passes only when all five audit gates pass. Audit Pass Rate is conformance to this declared contract, not model accuracy or real-world calibration.
+The benchmark runs 22 fixed synthetic cases through the same public agent path. A case passes only when all five audit gates pass. Audit Pass Rate is conformance to this declared contract, not model accuracy or real-world calibration.
 
 ## Cases
 
-The query text is synthetic. Each Chinese query has an English explanation below.
+The query text is synthetic. Each Chinese query has an English explanation below. The `split_day_window` and `empty_second_window` queries are constructed regression inputs, not derived from real records.
 
 | Case ID | Synthetic query | English explanation | Expected decision |
 | --- | --- | --- | --- |
@@ -28,6 +28,8 @@ The query text is synthetic. Each Chinese query has an English explanation below
 | `healthy_scale_30d` | `近 30 天值得追投吗` | Ask whether healthy growth evidence supports scaling over an explicit 30-day window. | `scale` |
 | `conflicting_windows` | `近 7 天和近 30 天正常吗` | Ask about conflicting windows; require a single window before any capability runs. | `insufficient_evidence` |
 | `invalid_second_window` | `近 7 天和近 0 天正常吗` | A later invalid window must not disappear behind an earlier valid one. | `insufficient_evidence` |
+| `split_day_window` | `近 7 0 天正常吗` | Whitespace inside the day token requires clarification instead of silently using the 7-day default or joining the digits. | `insufficient_evidence` |
+| `empty_second_window` | `近 30 天和近  天正常吗` | An empty later day token requires clarification instead of executing the earlier 30-day window. | `insufficient_evidence` |
 
 ## Five gates
 
@@ -43,7 +45,7 @@ An `insufficient_evidence` result passes when the case requires an honest early 
 
 ## Current snapshot
 
-[`benchmark/latest.json`](../benchmark/latest.json) records 20/20 cases passing, with 20/20 for each of the five gates. The two window-validation regressions extend the original 18 cases without changing their contracts or results. The retained first-window `days` field is not an executed window when clarification is required: both new cases expect no calls, evidence, or primary evidence IDs.
+[`benchmark/latest.json`](../benchmark/latest.json) records 22/22 cases passing, with 22/22 for each of the five gates. The split-token and empty-token regressions extend the previous 20 cases without changing their contracts or results. When clarification is required, the `days` field is only a compatibility placeholder: `split_day_window` keeps the default 7, while `empty_second_window` retains the first parsed value of 30. Neither is an executed window; both cases require no calls, evidence, or primary evidence IDs. Passing these fixed cases does not establish model accuracy or general natural-language understanding.
 
 ## Snapshot updates
 

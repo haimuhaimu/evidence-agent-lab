@@ -89,6 +89,23 @@ test("stops after loading an unknown synthetic entity", () => {
   assert.deepEqual(run.evidence.map((item) => item.id), ["entity-not-found"]);
 });
 
+test("requests clarification before any evidence call for empty or split day windows", () => {
+  for (const query of [
+    "近 7 0 天正常吗",
+    "近  天正常吗",
+    "近 30 天和近 3 0 天正常吗",
+    "近 30 天和近  天正常吗",
+  ]) {
+    const run = runEvidenceAgent({ entityId: "content_steady", query });
+    assert.equal(run.decision, "insufficient_evidence", query);
+    assert.deepEqual(run.calls, [], query);
+    assert.deepEqual(run.evidence, [], query);
+    assert.deepEqual(run.primaryEvidenceIds, [], query);
+    assert.deepEqual(run.unknowns,
+      ["Use a whole-number time window between 1 and 180 days."], query);
+  }
+});
+
 test("cannot mutate a declared fixture to bypass publication-age evidence", () => {
   const entity = SYNTHETIC_ENTITIES.find((item) => item.id === "content_steady")!;
   assert.throws(() => {

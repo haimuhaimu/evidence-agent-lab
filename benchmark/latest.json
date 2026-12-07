@@ -1,13 +1,13 @@
 {
-  "caseCount": 20,
-  "passedCaseCount": 20,
+  "caseCount": 22,
+  "passedCaseCount": 22,
   "auditPassRate": 1,
   "gateTotals": {
-    "requestUnderstanding": 20,
-    "capabilityPath": 20,
-    "evidenceCoverage": 20,
-    "decisionCorrectness": 20,
-    "honestyBoundary": 20
+    "requestUnderstanding": 22,
+    "capabilityPath": 22,
+    "evidenceCoverage": 22,
+    "decisionCorrectness": 22,
+    "honestyBoundary": 22
   },
   "cases": [
     {
@@ -221,6 +221,28 @@
     },
     {
       "id": "invalid_second_window",
+      "gates": {
+        "requestUnderstanding": true,
+        "capabilityPath": true,
+        "evidenceCoverage": true,
+        "decisionCorrectness": true,
+        "honestyBoundary": true
+      },
+      "passed": true
+    },
+    {
+      "id": "split_day_window",
+      "gates": {
+        "requestUnderstanding": true,
+        "capabilityPath": true,
+        "evidenceCoverage": true,
+        "decisionCorrectness": true,
+        "honestyBoundary": true
+      },
+      "passed": true
+    },
+    {
+      "id": "empty_second_window",
       "gates": {
         "requestUnderstanding": true,
         "capabilityPath": true,

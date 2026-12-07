@@ -23,11 +23,13 @@ const EXPECTED_CASES = [
   ["healthy_scale_30d", "content_scale", "scale", 30, "scale"],
   ["conflicting_windows", "content_steady", "diagnose", 7, "insufficient_evidence"],
   ["invalid_second_window", "content_steady", "diagnose", 7, "insufficient_evidence"],
+  ["split_day_window", "content_steady", "diagnose", 7, "insufficient_evidence"],
+  ["empty_second_window", "content_steady", "diagnose", 30, "insufficient_evidence"],
 ] as const;
 
-test("ships exactly the twenty fixed request and decision contracts", () => {
-  assert.equal(BENCHMARK_CASES.length, 20);
-  assert.equal(new Set(BENCHMARK_CASES.map((item) => item.id)).size, 20);
+test("ships exactly the twenty-two fixed request and decision contracts", () => {
+  assert.equal(BENCHMARK_CASES.length, 22);
+  assert.equal(new Set(BENCHMARK_CASES.map((item) => item.id)).size, 22);
   assert.deepEqual(
     BENCHMARK_CASES.map((item) => [
       item.id,
@@ -38,6 +40,30 @@ test("ships exactly the twenty fixed request and decision contracts", () => {
     ]),
     EXPECTED_CASES,
   );
+});
+
+test("locks split and empty day windows to clarification without capability evidence", () => {
+  for (const [id, query, days] of [
+    ["split_day_window", "近 7 0 天正常吗", 7],
+    ["empty_second_window", "近 30 天和近  天正常吗", 30],
+  ] as const) {
+    const definition = BENCHMARK_CASES.find((item) => item.id === id);
+
+    assert.ok(definition, id);
+    assert.deepEqual(definition.request, { entityId: "content_steady", query }, id);
+    assert.deepEqual(definition.expectedRequest, {
+      entityId: "content_steady",
+      query,
+      goal: "diagnose",
+      days,
+      clarificationNeeded: ["Use a whole-number time window between 1 and 180 days."],
+    }, id);
+    assert.equal(definition.expectedDecision, "insufficient_evidence", id);
+    assert.deepEqual(definition.expectedCalls, [], id);
+    assert.deepEqual(definition.expectedEvidence, [], id);
+    assert.deepEqual(definition.expectedPrimaryEvidenceIds, [], id);
+    assert.deepEqual(definition.expectedBoundary, DEFAULT_BOUNDARY, id);
+  }
 });
 
 test("every case locks clarification, exact call status, evidence ownership, and boundary", () => {

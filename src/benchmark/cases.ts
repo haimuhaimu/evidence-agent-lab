@@ -290,4 +290,17 @@ export const BENCHMARK_CASES: BenchmarkCase[] = [
     expectedDecision: "insufficient_evidence", calls: [], evidence: [], primaryEvidenceIds: [],
     clarificationNeeded: ["Use a whole-number time window between 1 and 180 days."],
   }),
+  // Both queries below are constructed synthetic inputs, not derived from real records.
+  defineCase({
+    id: "split_day_window", entityId: "content_steady",
+    query: "近 7 0 天正常吗", goal: "diagnose", days: 7,
+    expectedDecision: "insufficient_evidence", calls: [], evidence: [], primaryEvidenceIds: [],
+    clarificationNeeded: ["Use a whole-number time window between 1 and 180 days."],
+  }),
+  defineCase({
+    id: "empty_second_window", entityId: "content_steady",
+    query: "近 30 天和近  天正常吗", goal: "diagnose", days: 30,
+    expectedDecision: "insufficient_evidence", calls: [], evidence: [], primaryEvidenceIds: [],
+    clarificationNeeded: ["Use a whole-number time window between 1 and 180 days."],
+  }),
 ];
