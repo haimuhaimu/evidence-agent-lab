@@ -105,3 +105,36 @@ test("accepts repeated equivalent windows without inventing a conflict", () => {
     assert.deepEqual(result.clarificationNeeded, [], query);
   }
 });
+
+test("does not treat empty or internally spaced explicit days as an omitted window", () => {
+  for (const query of [
+    "近 7 0 天正常吗",
+    "近 3\t0 天正常吗",
+    "近 3\n0 天正常吗",
+    "近  天正常吗",
+    "近天正常吗",
+    "近\u3000天正常吗",
+    "近 30 天和近 3 0 天正常吗",
+    "近 30 天和近  天正常吗",
+  ]) {
+    const result = parseAgentRequest({ entityId: "content_steady", query });
+    assert.deepEqual(result.clarificationNeeded,
+      ["Use a whole-number time window between 1 and 180 days."], query);
+  }
+});
+
+test("preserves surrounding whitespace and does not consume prose after named windows", () => {
+  for (const [query, days] of [
+    ["近\t30\n天正常吗", 30],
+    ["近\u300030\u3000天正常吗", 30],
+    ["近 30 天，也就是近\t30\n天正常吗", 30],
+    ["近半个月 每天正常吗", 15],
+    ["近一季度 今天正常吗", 90],
+    ["近一个季度 每天正常吗", 90],
+    ["近半个月和近 15 天正常吗", 15],
+  ] as const) {
+    const result = parseAgentRequest({ entityId: "content_steady", query });
+    assert.equal(result.days, days, query);
+    assert.deepEqual(result.clarificationNeeded, [], query);
+  }
+});
