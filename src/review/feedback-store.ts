@@ -1,7 +1,7 @@
 import type { AgentRun, Decision } from "../core/types";
 import type { CreateReviewInput, ReviewRecord } from "./types";
 
-const STORAGE_KEY = "evidence-agent-lab:reviews";
+export const REVIEW_STORAGE_KEY = "evidence-agent-lab:reviews";
 const DECISIONS: readonly Decision[] = [
   "expected",
   "scale",
@@ -30,7 +30,7 @@ function isGroupFeedback(value: unknown): value is ReviewRecord["groupFeedback"]
   return value === "unreviewed" || value === "same_issue" || value === "different_issue";
 }
 
-function isReviewRecord(value: unknown): value is ReviewRecord {
+export function isReviewRecord(value: unknown): value is ReviewRecord {
   if (!value || typeof value !== "object") {
     return false;
   }
@@ -152,7 +152,7 @@ export function parseReviewRecords(raw: string | null): ReviewRecord[] {
 
 export function saveReview(storage: StorageLike, record: ReviewRecord): void {
   // Unlike the forgiving display parser, a writer must not mistake corrupt history for first use.
-  const records = readReviewRecords(storage.getItem(STORAGE_KEY));
+  const records = readReviewRecords(storage.getItem(REVIEW_STORAGE_KEY));
   const next = [
     ...records.filter((storedRecord) => storedRecord.id !== record.id),
     { ...record },
@@ -162,5 +162,5 @@ export function saveReview(storage: StorageLike, record: ReviewRecord): void {
     ))
     .slice(0, 50);
 
-  storage.setItem(STORAGE_KEY, JSON.stringify(next));
+  storage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(next));
 }
