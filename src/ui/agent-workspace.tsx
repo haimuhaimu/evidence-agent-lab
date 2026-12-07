@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { runEvidenceAgent } from "../agent/run-agent";
 import type { AgentRun, Decision, Evidence } from "../core/types";
 import { SYNTHETIC_ENTITIES } from "../data/synthetic-entities";
-import { createReview, saveReview, UnreadableReviewHistoryError } from "../review/feedback-store";
+import { createReview, REVIEW_STORAGE_KEY, UnreadableReviewHistoryError } from "../review/feedback-store";
+import { ReviewStorageUnavailableError, saveReviewTransaction } from "../review/transactional-store";
 import styles from "./agent-workspace.module.css";
 import { TraceView } from "./trace-view";
 import { buildAgentViewModel, isReviewCurrent } from "./view-model";
@@ -64,6 +65,8 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
     correctionChoice(initialRun),
   );
   const [reviewStatus, setReviewStatus] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
   const [error, setError] = useState("");
   const view = buildAgentViewModel(run);
   const auditPercent = Math.round(auditPassRate * 100);
@@ -73,6 +76,7 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
   const reviewCurrent = isReviewCurrent(run, { entityId, query });
 
   function execute(nextEntityId = entityId, nextQuery = query) {
+    if (saving.current) return;
     try {
       const nextRun = runEvidenceAgent({
         entityId: nextEntityId,
@@ -93,17 +97,25 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
   }
 
   function applyExample(example: (typeof EXAMPLES)[number]) {
+    if (saving.current) return;
     setEntityId(example.entityId);
     setQuery(example.query);
     setReviewStatus("");
   }
 
-  function storeReview(verdict: "accurate" | "needs_correction") {
+  async function storeReview(verdict: "accurate" | "needs_correction") {
+    if (saving.current) return;
     if (!reviewCurrent) {
       setReviewStatus("Run the changed request before reviewing it.");
       return;
     }
 
+    saving.current = true;
+    setIsSaving(true);
+    setReviewStatus("Saving review… waiting for browser storage if needed.");
+    const controller = new AbortController();
+    // A UI wait budget. The save reports the actual transaction outcome after cancellation.
+    const waitTimer = setTimeout(() => controller.abort(), 5000);
     try {
       const selectedLabel = DECISION_OPTIONS.find(
         (option) => option.value === correctedDecision,
@@ -119,12 +131,18 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
         createdAt: new Date().toISOString(),
       });
 
-      saveReview(window.localStorage, record);
+      await saveReviewTransaction(window.indexedDB, () => window.localStorage.getItem(REVIEW_STORAGE_KEY), record, controller.signal);
       setReviewStatus("Saved only in this browser.");
     } catch (saveError) {
-      setReviewStatus(saveError instanceof UnreadableReviewHistoryError
+      setReviewStatus(saveError instanceof UnreadableReviewHistoryError || saveError instanceof ReviewStorageUnavailableError
         ? saveError.message
-        : "Review could not be saved in this browser. Your selection is still here; check browser storage permissions or space, then retry.");
+        : controller.signal.aborted
+          ? "Review not saved: browser storage took too long. Your selection is still here; close older tabs and retry."
+          : "Review could not be saved in this browser. Your selection is still here; check browser storage permissions or space, then retry.");
+    } finally {
+      clearTimeout(waitTimer);
+      saving.current = false;
+      setIsSaving(false);
     }
   }
 
@@ -158,7 +176,8 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
               <select
                 id="entity-id"
                 value={entityId}
-                onChange={(event) => setEntityId(event.target.value)}
+                disabled={isSaving}
+                onChange={(event) => { if (!saving.current) { setEntityId(event.target.value); setReviewStatus(""); } }}
               >
                 {SYNTHETIC_ENTITIES.map((entity) => (
                   <option key={entity.id} value={entity.id}>
@@ -175,7 +194,8 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
                 id="query"
                 name="query"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                disabled={isSaving}
+                onChange={(event) => { if (!saving.current) { setQuery(event.target.value); setReviewStatus(""); } }}
                 aria-describedby="query-help"
                 required
               />
@@ -192,6 +212,7 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
                     type="button"
                     className={styles.exampleButton}
                     key={example.label}
+                    disabled={isSaving}
                     onClick={() => applyExample(example)}
                   >
                     {example.label}
@@ -200,7 +221,7 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
               </div>
             </div>
 
-            <button className={styles.runButton} type="submit">
+            <button className={styles.runButton} type="submit" disabled={isSaving}>
               Run analysis
             </button>
             {error ? <p className={styles.error} role="alert">{error}</p> : null}
@@ -254,7 +275,7 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
               <TraceView run={run} />
             </details>
 
-            <fieldset className={styles.reviewControls} disabled={!reviewCurrent}>
+            <fieldset className={styles.reviewControls} disabled={!reviewCurrent || isSaving} aria-busy={isSaving}>
               <legend>Review this run</legend>
               <div className={styles.reviewRow}>
                 <button type="button" onClick={() => storeReview("accurate")}>
@@ -264,7 +285,7 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
                 <select
                   id="corrected-decision"
                   value={correctedDecision}
-                  onChange={(event) => setCorrectedDecision(event.target.value as Decision)}
+                  onChange={(event) => { if (!saving.current) { setCorrectedDecision(event.target.value as Decision); setReviewStatus(""); } }}
                 >
                   {correctionOptions.map((option) => (
                     <option key={option.value} value={option.value}>{option.label}</option>
@@ -276,7 +297,7 @@ export function AgentWorkspace({ auditPassRate }: { auditPassRate: number }) {
               </div>
               <p className={styles.reviewNote}>
                 {reviewCurrent
-                  ? "Reviews stay in local storage and are never submitted."
+                  ? "Reviews stay in this browser and are never submitted. Older history is copied once and kept as a backup. Refresh older tabs before reviewing."
                   : "Form changed. Run analysis before reviewing this request."}
               </p>
               <p className={styles.reviewStatus} role="status">{reviewStatus}</p>

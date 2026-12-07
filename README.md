@@ -89,6 +89,16 @@ The two checked-in release screenshots are exact reviewed artifacts: the public-
 
 Read the [privacy boundary](docs/privacy.md) before running or extending the demo.
 
+### Review storage and recovery
+
+New review saves use one IndexedDB readwrite transaction for the complete read, validation, merge and write. Success is shown only after the transaction completes. This prevents two updated tabs from replacing each other's different reviews with stale arrays. The review format, ID replacement rules and newest-50 active-history limit are unchanged.
+
+The first successful save strictly reads the old `evidence-agent-lab:reviews` localStorage value once. It imports valid reviews and retains the exact original text as `legacy-backup` in the `history` store of `evidence-agent-lab:review-history`. Active reviews are stored as the original JSON-array format under `current`. The new version never writes or deletes the old localStorage value, and later saves do not overwrite the import backup. The frozen backup is separate from the active 50-record limit.
+
+Refresh or close older tabs before reviewing. A tab running an older version still writes only to localStorage; those later edits are not automatically re-imported and are outside the updated-tab concurrency guarantee. A backup cannot recover records already overwritten before this update.
+
+Unreadable legacy or active history blocks saving instead of resetting it. Storage denial, quota errors and canceled transactions leave committed history intact. The form keeps the selected correction for retry. A five-second UI wait budget requests cancellation; a queued open cannot write later after failure, while a transaction that already committed still reports success. No unsafe localStorage fallback is used when IndexedDB is unavailable. Back up browser storage before attempting recovery; do not clear it to dismiss an error.
+
 ## Contributing
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md), review the [security policy](SECURITY.md), and use the issue templates for reproducible bugs or synthetic benchmark proposals.
