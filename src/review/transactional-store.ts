@@ -40,9 +40,10 @@ export async function saveReviewTransaction(
     function abort(error: unknown) {
       failure = error;
       if (!tx) { finish(error); return; }
-      // If commit already won, abort throws. Only terminal transaction events
-      // decide success/failure; never report a failed save that later commits.
-      try { tx.abort(); } catch { /* Wait for complete/abort. */ }
+      // A normal return confirms cancellation, even if the abort notification
+      // waits behind another transaction. If commit already won, abort throws;
+      // only then must we await the actual complete/abort outcome.
+      try { tx.abort(); finish(error); } catch { /* Wait for complete/abort. */ }
     }
     function cancel() { abort(signal.reason); }
     signal.addEventListener("abort", cancel, { once: true });

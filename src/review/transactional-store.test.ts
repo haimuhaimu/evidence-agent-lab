@@ -147,6 +147,55 @@ test("a commit that wins cancellation is reported as saved, not a false failure"
   assert.equal(recordsFrom((await inspect(factory)).current).length, 1);
 });
 
+test("successful cancellation settles before a delayed abort notification and permits retry", async (t) => {
+  const factory = new IDBFactory();
+  const old = review("content_feed_drop");
+  await saveReviewTransaction(factory, () => JSON.stringify([old], null, 2), old, signal());
+  const before = await inspect(factory);
+  const controller = new AbortController();
+  let observeAbort!: () => void;
+  const aborted = new Promise<void>(resolve => { observeAbort = resolve; });
+  let deliverAbort = () => {};
+  const transaction = IDBDatabase.prototype.transaction;
+  const txMock = t.mock.method(IDBDatabase.prototype, "transaction", function (this: IDBDatabase, ...args: Parameters<IDBDatabase["transaction"]>) {
+    const tx = transaction.apply(this, args);
+    if (args[1] === "readwrite") {
+      let handler: IDBTransaction["onabort"] = null;
+      // Keep the real rollback, but withhold its later notification as seen in browsers.
+      Object.defineProperty(tx, "onabort", { get: () => null, set: (next) => { handler = next; } });
+      tx.addEventListener("abort", (event) => {
+        deliverAbort = () => handler?.call(tx, event);
+        observeAbort();
+      });
+    }
+    return tx;
+  });
+  const put = IDBObjectStore.prototype.put;
+  const putMock = t.mock.method(IDBObjectStore.prototype, "put", function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    const request = put.call(this, value, key);
+    if (key === "current") request.addEventListener("success", () => controller.abort());
+    return request;
+  });
+  let outcome: unknown = "pending";
+  const saving = saveReviewTransaction(factory, () => null, review(), controller.signal)
+    .then(() => { outcome = "saved"; }, error => { outcome = error; });
+  try {
+    await aborted;
+    assert.notEqual(outcome, "pending", "a confirmed cancellation must not keep the UI waiting for its notification");
+    assert.equal((outcome as DOMException).name, "AbortError");
+  } finally {
+    deliverAbort();
+    await saving;
+    txMock.mock.restore();
+    putMock.mock.restore();
+  }
+  assert.deepEqual(await inspect(factory), before);
+  await saveReviewTransaction(factory, () => { throw Error("Do not reread legacy history"); }, review(), signal());
+  const retried = await inspect(factory);
+  assert.equal(recordsFrom(retried.current).length, 2);
+  assert.equal(retried.backup, before.backup);
+});
+
 test("a canceled queued open never writes after another connection releases it", async () => {
   const factory = new IDBFactory();
   const blocker = await open(factory);
