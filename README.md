@@ -97,7 +97,7 @@ The first successful save strictly reads the old `evidence-agent-lab:reviews` lo
 
 Refresh or close older tabs before reviewing. A tab running an older version still writes only to localStorage; those later edits are not automatically re-imported and are outside the updated-tab concurrency guarantee. A backup cannot recover records already overwritten before this update.
 
-Unreadable legacy or active history blocks saving instead of resetting it. Storage denial, quota errors and canceled transactions leave committed history intact. The form keeps the selected correction for retry. A five-second UI wait budget requests cancellation; a queued open cannot write later after failure, while a transaction that already committed still reports success. No unsafe localStorage fallback is used when IndexedDB is unavailable. Back up browser storage before attempting recovery; do not clear it to dismiss an error.
+Unreadable legacy or active history blocks saving instead of resetting it. Storage denial, quota errors and canceled transactions leave committed history intact. The form keeps the selected correction for retry. A five-second UI wait budget requests cancellation; a queued open cannot write later after failure, while a transaction that already committed still reports success. When cancellation succeeds, the form reports failure and becomes available for retry without waiting for a delayed abort notification from the browser. If commit already started, it still waits for the actual transaction result instead of claiming a false failure. No unsafe localStorage fallback is used when IndexedDB is unavailable. Back up browser storage before attempting recovery; do not clear it to dismiss an error.
 
 ## Contributing
 
